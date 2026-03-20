@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#05050f" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Discipline" />
+<meta name="description" content="Suivi des habitudes quotidiennes" />
+<title>Discipline — Suivi Semaine</title>
+
+<!-- PWA Manifest inline -->
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Discipline%20%E2%80%94%20Suivi%20Semaine%22%2C%22short_name%22%3A%22Discipline%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%2305050f%22%2C%22theme_color%22%3A%22%2305050f%22%7D" />
+
+<!-- Apple touch icon (generated via canvas) -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html { background: #05050f; }
+  body { background: #05050f; color: #c8c8d8; font-family: 'Courier New', monospace; overscroll-behavior: none; }
+  button { font-family: inherit; }
+  textarea { font-family: inherit; }
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #1a1a3e; border-radius: 2px; }
+
+  /* Install banner */
+  #install-banner {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 999;
+    background: #0e0e28; border-top: 1px solid #00ff8840;
+    padding: 12px 16px; display: flex; align-items: center; gap: 12;
+    transform: translateY(100%); transition: transform 0.3s ease;
+  }
+  #install-banner.show { transform: translateY(0); }
+
+  /* Safe area for iOS */
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 16px); }
+
+  /* Flash animation */
+  @keyframes flash-green {
+    0%, 100% { box-shadow: 0 4px 40px #00000060; }
+    50% { box-shadow: 0 0 60px #00ff8845; }
+  }
+  .day-card-flash { animation: flash-green 0.7s ease 2; }
+
+  /* Smooth transitions */
+  .task-btn { transition: all 0.18s ease; }
+  .task-btn:active { transform: scale(0.98); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- Saved indicator -->
+<div id="saved-toast" style="position:fixed;top:16px;right:16px;background:#0e0e28;border:1px solid #00ff8840;color:#00ff88;font-size:9px;letter-spacing:2px;padding:6px 10px;border-radius:6px;opacity:0;transition:opacity 0.3s;z-index:9999;pointer-events:none">SAUVEGARDÉ ✓</div>
+
+<!-- Install banner -->
+<div id="install-banner">
+  <span style="font-size:18px">📱</span>
+  <div style="flex:1">
+    <div style="font-size:11px;font-weight:700;color:#f0f0ff">Installer l'application</div>
+    <div style="font-size:9px;color:#4a4a6a;margin-top:2px">Accès rapide depuis l'écran d'accueil</div>
+  </div>
+  <button id="install-btn" style="background:#00ff88;color:#000;border:none;border-radius:6px;padding:7px 14px;font-size:10px;font-weight:900;cursor:pointer;font-family:inherit;letter-spacing:1px">INSTALLER</button>
+  <button id="dismiss-btn" style="background:transparent;color:#444;border:1px solid #1a1a2e;border-radius:6px;padding:7px 10px;font-size:10px;cursor:pointer;font-family:inherit">✕</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+// ─── DATA ────────────────────────────────────────────────────────
+const DAILY_TASKS = [
+  { key: "dormir",   label: "Dormir tôt",       icon: "🌙", priority: 2, color: "#7c83fd" },
+  { key: "douche",   label: "Douche froide",     icon: "🚿", priority: 2, color: "#00cfff" },
+  { key: "reseaux",  label: "Réseaux sociaux",   icon: "📵", priority: 2, color: "#ffaa00" },
+  { key: "sport",    label: "Sport",             icon: "⚡", priority: 2, color: "#00ff88" },
+  { key: "boire",    label: "Boire beaucoup",    icon: "💧", priority: 1, color: "#4dd0e1" },
+  { key: "lire",     label: "Lire",              icon: "📖", priority: 1, color: "#aed581" },
+  { key: "mediter",  label: "Méditation",        icon: "🧠", priority: 1, color: "#ce93d8" },
+  { key: "planning", label: "Planning détaillé", icon: "📋", priority: 1, color: "#90caf9" },
+];
+
+const EXTRAS = {
+  0: [{ key: "duolingo", label: "Duolingo",        icon: "🦜", priority: 1, color: "#78c800" }],
+  1: [{ key: "duolingo", label: "Duolingo",        icon: "🦜", priority: 1, color: "#78c800" }],
+  2: [{ key: "etudier",  label: "Étudier",         icon: "📚", priority: 2, color: "#ff9800" },
+      { key: "duolingo", label: "Duolingo",        icon: "🦜", priority: 1, color: "#78c800" }],
+  3: [{ key: "duolingo", label: "Duolingo",        icon: "🦜", priority: 1, color: "#78c800" }],
+  4: [{ key: "linge",    label: "Linge / Lessive", icon: "👕", priority: 3, color: "#ef9a9a" },
+      { key: "duolingo", label: "Duolingo",        icon: "🦜", priority: 1, color: "#78c800" }],
+  5: [{ key: "etudier",  label: "Étudier",         icon: "📚", priority: 2, color: "#ff9800" },
+      { key: "courir",   label: "Courir",          icon: "🏃", priority: 1, color: "#80cbc4" },
+      { key: "duolingo", label: "Duolingo",        icon: "🦜", priority: 1, color: "#78c800" },
+      { key: "menage",   label: "Ménage",          icon: "🧹", priority: 1, color: "#bcaaa4" }],
+  6: [{ key: "etudier",  label: "Étudier",         icon: "📚", priority: 2, color: "#ff9800" },
+      { key: "courir",   label: "Courir",          icon: "🏃", priority: 1, color: "#80cbc4" },
+      { key: "duolingo", label: "Duolingo",        icon: "🦜", priority: 1, color: "#78c800" },
+      { key: "menage",   label: "Ménage",          icon: "🧹", priority: 1, color: "#bcaaa4" }],
+};
+
+const WEEK_DATES = ["Lun 16", "Mar 17", "Mer 18", "Jeu 19", "Ven 20", "Sam 21", "Dim 22"];
+const WEEK_FULL  = ["Lundi 16", "Mardi 17", "Mercredi 18", "Jeudi 19", "Vendredi 20", "Samedi 21", "Dimanche 22"];
+const MONTH      = "Mars 2026";
+const TODAY_IDX  = 3;
+const STORAGE_KEY = "discipline_tracker_v1";
+
+// ─── HELPERS ─────────────────────────────────────────────────────
+function allTasksForDay(dayIdx) {
+  return [...DAILY_TASKS, ...(EXTRAS[dayIdx] || [])];
+}
+
+function initData() {
+  const d = {};
+  for (let i = 0; i < 7; i++) {
+    d[i] = { sante: 0, _comment: "" };
+    allTasksForDay(i).forEach(t => { d[i][t.key] = false; });
+  }
+  return d;
+}
+
+function loadData() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      // merge with initData to handle new keys
+      const base = initData();
+      for (let i = 0; i < 7; i++) {
+        if (parsed[i]) base[i] = { ...base[i], ...parsed[i] };
+      }
+      return base;
+    }
+  } catch(e) {}
+  return initData();
+}
+
+function calcCheckPts(dayIdx, state) {
+  return allTasksForDay(dayIdx).reduce((sum, t) => sum + (state[t.key] ? t.priority : -t.priority), 0);
+}
+function maxCheckPts(dayIdx) { return allTasksForDay(dayIdx).reduce((s, t) => s + t.priority, 0); }
+function minCheckPts(dayIdx) { return allTasksForDay(dayIdx).reduce((s, t) => s - t.priority, 0); }
+function isDayTouched(dayIdx, state) {
+  if (state.sante > 0) return true;
+  return allTasksForDay(dayIdx).some(t => state[t.key]);
+}
+function santeColor(v) {
+  if (v >= 16) return "#00ff88";
+  if (v >= 12) return "#aed581";
+  if (v >= 8)  return "#ffaa00";
+  if (v >= 4)  return "#ff6b9d";
+  return "#ff2255";
+}
+
+// ─── COMPONENTS ──────────────────────────────────────────────────
+function ScoreBar({ value, min, max }) {
+  const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+  const color = pct >= 75 ? "#00ff88" : pct >= 50 ? "#ffaa00" : pct >= 25 ? "#ff6b9d" : "#ff2255";
+  return (
+    <div style={{ width:"100%", height:5, background:"#1a1a2e", borderRadius:3, overflow:"hidden", marginTop:8 }}>
+      <div style={{ width:`${pct}%`, height:"100%", background:color, borderRadius:3, transition:"width 0.5s cubic-bezier(.4,0,.2,1)", boxShadow:`0 0 8px ${color}` }} />
+    </div>
+  );
+}
+
+function PriorityBadge({ p }) {
+  if (p === 3) return <span style={{ fontSize:8, fontWeight:900, color:"#ff4444", background:"#3a0a0a", border:"1px solid #ff444440", borderRadius:4, padding:"1px 5px", letterSpacing:1 }}>P3</span>;
+  if (p === 2) return <span style={{ fontSize:8, fontWeight:900, color:"#ffaa00", background:"#2a1a00", border:"1px solid #ffaa0040", borderRadius:4, padding:"1px 5px", letterSpacing:1 }}>P2</span>;
+  return null;
+}
+
+function MiniChart({ data }) {
+  const pts = Array.from({ length:7 }, (_,i) => isDayTouched(i, data[i]) ? calcCheckPts(i, data[i]) : null);
+  const mn=-12, mx=20, h=60, w=200, pad=10;
+  const zeroY = h - pad - ((0-mn)/(mx-mn)) * (h-pad*2);
+  const xs = pts.map((_,i) => pad + (i/6)*(w-pad*2));
+  const ys = pts.map(p => p !== null ? h-pad-Math.max(0,Math.min(1,(p-mn)/(mx-mn)))*(h-pad*2) : zeroY);
+  let pathStr = "";
+  pts.forEach((p,i) => { if (p !== null) pathStr += (pathStr===""?"M":"L")+`${xs[i]},${ys[i]} `; });
+  return (
+    <svg width={w} height={h} style={{ overflow:"visible" }}>
+      <line x1={pad} x2={w-pad} y1={zeroY} y2={zeroY} stroke="#ffffff12" strokeWidth="1" strokeDasharray="3,3" />
+      {pathStr && <path d={pathStr} fill="none" stroke="#00ff88" strokeWidth="2" strokeLinejoin="round" style={{ filter:"drop-shadow(0 0 4px #00ff88)" }} />}
+      {xs.map((x,i) => {
+        const isToday = i===TODAY_IDX, touched = pts[i]!==null;
+        return (
+          <g key={i}>
+            <circle cx={x} cy={ys[i]} r={isToday?5:touched?3:2} fill={isToday?"#fff":touched?"#00ff88":"#1e1e3a"} stroke={isToday?"#00ff88":touched?"#050510":"#2a2a4a"} strokeWidth="2" />
+            <text x={x} y={h+2} textAnchor="middle" fill={isToday?"#00ff88":touched?"#555":"#2a2a3a"} fontSize="7" fontFamily="'Courier New',monospace">{WEEK_DATES[i].slice(0,3)}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+// ─── MAIN APP ─────────────────────────────────────────────────────
+function App() {
+  const [data, setData]     = useState(loadData);
+  const [active, setActive] = useState(TODAY_IDX);
+  const [flash, setFlash]   = useState(false);
+
+  // Auto-save to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      // Show toast
+      const toast = document.getElementById('saved-toast');
+      if (toast) {
+        toast.style.opacity = '1';
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => { toast.style.opacity = '0'; }, 1200);
+      }
+    } catch(e) {}
+  }, [data]);
+
+  const state    = data[active];
+  const checkPts = calcCheckPts(active, state);
+  const checkMax = maxCheckPts(active);
+  const checkMin = minCheckPts(active);
+  const checkPct = Math.round(((checkPts-checkMin)/(checkMax-checkMin))*100);
+  const allDone  = allTasksForDay(active).every(t => state[t.key]) && state.sante > 0;
+
+  const touchedDays    = Array.from({length:7},(_,i)=>i).filter(i => isDayTouched(i, data[i]));
+  const weekCheckTotal = touchedDays.reduce((s,i) => s + calcCheckPts(i, data[i]), 0);
+  const weekMaxTotal   = touchedDays.reduce((s,i) => s + maxCheckPts(i), 0);
+  const weekMinTotal   = touchedDays.reduce((s,i) => s + minCheckPts(i), 0);
+  const weekPct        = touchedDays.length===0 ? 0 : Math.round(((weekCheckTotal-weekMinTotal)/(weekMaxTotal-weekMinTotal))*100);
+  const santeDays      = touchedDays.filter(i => data[i].sante > 0);
+  const weekSanteMoy   = santeDays.length===0 ? null : Math.round(santeDays.reduce((s,i)=>s+data[i].sante,0)/santeDays.length);
+  const statusColor    = checkPct>=80?"#00ff88":checkPct>=55?"#ffaa00":checkPct>=30?"#ff6b9d":"#ff2255";
+
+  const toggle = (key) => {
+    setData(prev => {
+      const nd = { ...prev[active], [key]: !prev[active][key] };
+      if (allTasksForDay(active).every(t=>nd[t.key]) && !flash) {
+        setFlash(true); setTimeout(()=>setFlash(false), 1400);
+      }
+      return { ...prev, [active]: nd };
+    });
+  };
+
+  const setSante = (val) => {
+    const v = Math.max(0, Math.min(20, parseInt(val)||0));
+    setData(prev => ({ ...prev, [active]: { ...prev[active], sante: v } }));
+  };
+
+  return (
+    <div style={{ minHeight:"100vh", background:"#05050f", paddingBottom:60 }}>
+      {/* Grid bg */}
+      <div style={{ position:"fixed", inset:0, backgroundImage:"linear-gradient(#ffffff04 1px, transparent 1px), linear-gradient(90deg, #ffffff04 1px, transparent 1px)", backgroundSize:"40px 40px", pointerEvents:"none", zIndex:0 }} />
+
+      {/* HEADER */}
+      <header style={{ padding:"env(safe-area-inset-top, 24px) 16px 16px", paddingTop:"max(24px, env(safe-area-inset-top, 24px))", borderBottom:"1px solid #14142e", position:"relative", zIndex:1 }}>
+        <div style={{ maxWidth:680, margin:"0 auto" }}>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", flexWrap:"wrap", gap:12 }}>
+            <div>
+              <div style={{ fontSize:9, color:"#4a4a6a", letterSpacing:4, marginBottom:4 }}>SEMAINE DU</div>
+              <h1 style={{ margin:0, fontSize:"clamp(17px,4vw,26px)", fontWeight:900, fontFamily:"Georgia,serif", color:"#f0f0ff", letterSpacing:"-0.02em" }}>
+                16 – 22 <span style={{ color:"#00ff88", textShadow:"0 0 18px #00ff8870" }}>{MONTH}</span>
+              </h1>
+              <p style={{ margin:"4px 0 0", fontSize:9, color:"#3a3a5a", letterSpacing:3 }}>DISCIPLINE • CONSTANCE • PROGRÈS</p>
+            </div>
+            <div style={{ display:"flex", gap:8, alignItems:"stretch" }}>
+              <div style={{ background:"#0c0c22", border:"1px solid #1e1e40", borderRadius:10, padding:"10px 12px", textAlign:"center" }}>
+                <div style={{ fontSize:8, color:"#4a4a6a", letterSpacing:2, marginBottom:2 }}>SANTÉ MOY.</div>
+                <div style={{ fontSize:20, fontWeight:900, color: weekSanteMoy!==null?santeColor(weekSanteMoy):"#3a3a5a", lineHeight:1, textShadow: weekSanteMoy!==null?`0 0 12px ${santeColor(weekSanteMoy)}80`:"none" }}>
+                  {weekSanteMoy!==null ? weekSanteMoy : "—"}
+                  {weekSanteMoy!==null && <span style={{ fontSize:10, color:"#3a3a5a" }}>/20</span>}
+                </div>
+              </div>
+              <div style={{ background:"#0c0c22", border:"1px solid #1e1e40", borderRadius:10, padding:"10px 12px", textAlign:"center" }}>
+                <div style={{ fontSize:8, color:"#4a4a6a", letterSpacing:2, marginBottom:2 }}>SEMAINE</div>
+                <div style={{ fontSize:20, fontWeight:900, color: weekPct>=70?"#00ff88":weekPct>=40?"#ffaa00":"#ff6b9d", lineHeight:1 }}>{weekCheckTotal>0?`+${weekCheckTotal}`:weekCheckTotal}</div>
+                <div style={{ fontSize:8, color:"#3a3a5a", marginTop:2 }}>{weekPct}% ok</div>
+              </div>
+              <div style={{ background:"#0c0c22", border:"1px solid #1e1e40", borderRadius:10, padding:"8px", display:"flex", alignItems:"center" }}>
+                <MiniChart data={data} />
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main style={{ maxWidth:680, margin:"0 auto", padding:"0 14px", position:"relative", zIndex:1 }}>
+
+        {/* DAY SELECTOR */}
+        <div style={{ display:"flex", gap:5, marginTop:16, marginBottom:14, overflowX:"auto", paddingBottom:4, WebkitOverflowScrolling:"touch" }}>
+          {Array.from({length:7},(_,i) => {
+            const touched = isDayTouched(i, data[i]);
+            const pts = calcCheckPts(i, data[i]);
+            const p   = touched ? Math.max(0,Math.min(100,((pts-minCheckPts(i))/(maxCheckPts(i)-minCheckPts(i)))*100)) : 0;
+            const col = !touched?"#2a2a4a":p>=75?"#00ff88":p>=50?"#ffaa00":p>=25?"#ff6b9d":"#ff2255";
+            const isAct=i===active, isTod=i===TODAY_IDX, sv=data[i].sante;
+            return (
+              <button key={i} onClick={()=>setActive(i)} style={{ flex:"0 0 auto", background:isAct?"#0e0e28":"#0a0a1c", border:`1px solid ${isAct?"#00ff88":"#181832"}`, borderRadius:10, padding:"8px 10px", cursor:"pointer", minWidth:68, position:"relative", transition:"all 0.2s", boxShadow:isAct?"0 0 18px #00ff8818":"none" }}>
+                {isTod && <div style={{ position:"absolute", top:4, right:4, width:5, height:5, borderRadius:"50%", background:"#00ff88", boxShadow:"0 0 6px #00ff88" }} />}
+                <div style={{ fontSize:9, fontWeight:700, color:isAct?"#f0f0ff":"#5a5a7a", letterSpacing:1, marginBottom:1 }}>{WEEK_DATES[i].slice(0,3).toUpperCase()}</div>
+                <div style={{ fontSize:9, color:"#3a3a5a", marginBottom:4 }}>{WEEK_DATES[i].slice(4)}</div>
+                <div style={{ fontSize:13, fontWeight:900, color:col, lineHeight:1 }}>{!touched?"—":pts>0?`+${pts}`:pts}</div>
+                {sv>0 && <div style={{ fontSize:8, color:santeColor(sv), marginTop:2 }}>♥{sv}/20</div>}
+                <div style={{ marginTop:5, width:"100%", height:3, background:"#1a1a2e", borderRadius:2, overflow:"hidden" }}>
+                  <div style={{ width:`${p}%`, height:"100%", background:touched?col:"transparent", borderRadius:2, transition:"width 0.4s" }} />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* DAY CARD */}
+        <div className={flash?"day-card-flash":""} style={{ background:flash?"#081a10":"#09091e", border:`1px solid ${flash?"#00ff88":"#181832"}`, borderRadius:14, padding:18, transition:"all 0.35s", boxShadow:flash?"0 0 50px #00ff8830":"0 4px 40px #00000060" }}>
+
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:6 }}>
+            <div>
+              <h2 style={{ margin:0, fontSize:20, fontWeight:900, color:"#f0f0ff", fontFamily:"Georgia,serif" }}>{WEEK_FULL[active]}</h2>
+              <div style={{ fontSize:10, color:"#4a4a6a", marginTop:3, letterSpacing:1 }}>{MONTH} · {allTasksForDay(active).length} habitudes</div>
+              {allDone && <div style={{ fontSize:9, color:"#ffd700", letterSpacing:2, marginTop:5, textShadow:"0 0 8px #ffd700" }}>🏆 JOURNÉE PARFAITE !</div>}
+            </div>
+            <div style={{ textAlign:"right" }}>
+              <div style={{ fontSize:30, fontWeight:900, lineHeight:1, color:statusColor, textShadow:`0 0 18px ${statusColor}` }}>{checkPts>0?`+${checkPts}`:checkPts}</div>
+              <div style={{ fontSize:9, color:"#3a3a5a", marginTop:1 }}>/ +{checkMax} max</div>
+              <div style={{ fontSize:9, color:checkPct>=60?"#00ff88":"#5a5a7a", marginTop:1, fontWeight:700 }}>{checkPct}%</div>
+            </div>
+          </div>
+
+          <ScoreBar value={checkPts} min={checkMin} max={checkMax} />
+
+          {/* SANTÉ MENTALE */}
+          <div style={{ marginTop:16, background:"#0d0d24", border:"1px solid #ff6b9d25", borderRadius:10, padding:"14px 14px" }}>
+            <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:10 }}>
+              <span style={{ fontSize:20 }}>❤️</span>
+              <div style={{ flex:1 }}>
+                <div style={{ fontSize:13, fontWeight:700, color:"#f0f0ff" }}>Santé mentale</div>
+                <div style={{ fontSize:9, color:"#4a4a6a", marginTop:1 }}>Comment tu te sens aujourd'hui ?</div>
+              </div>
+              <span style={{ fontSize:8, fontWeight:900, color:"#ff4444", background:"#3a0a0a", border:"1px solid #ff444440", borderRadius:4, padding:"1px 6px", letterSpacing:1 }}>P3</span>
+              <div style={{ textAlign:"right" }}>
+                <span style={{ fontSize:26, fontWeight:900, color:santeColor(state.sante), textShadow:`0 0 12px ${santeColor(state.sante)}80`, lineHeight:1 }}>{state.sante}</span>
+                <span style={{ fontSize:12, color:"#3a3a5a" }}>/20</span>
+              </div>
+            </div>
+            <div style={{ display:"flex", gap:3, flexWrap:"wrap" }}>
+              {Array.from({length:20},(_,i) => {
+                const v=i+1, isOn=v<=state.sante, col=santeColor(v);
+                return (
+                  <button key={v} onClick={()=>setSante(state.sante===v?0:v)}
+                    style={{ width:28, height:28, borderRadius:6, border:`1px solid ${isOn?col+"80":"#1e1e38"}`, background:isOn?col+"20":"#0c0c20", color:isOn?col:"#3a3a5a", fontSize:9, fontWeight:700, cursor:"pointer", transition:"all 0.12s" }}>
+                    {v}
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ marginTop:10, width:"100%", height:6, background:"#1a1a2e", borderRadius:3, overflow:"hidden" }}>
+              <div style={{ width:`${(state.sante/20)*100}%`, height:"100%", background:santeColor(state.sante), borderRadius:3, transition:"width 0.4s", boxShadow:`0 0 8px ${santeColor(state.sante)}` }} />
+            </div>
+            <div style={{ display:"flex", justifyContent:"space-between", marginTop:5 }}>
+              {["Très mal","Moyen","Bien","Excellent"].map(l => <span key={l} style={{ fontSize:8, color:"#3a3a5a" }}>{l}</span>)}
+            </div>
+          </div>
+
+          {/* HABITUDES QUOTIDIENNES */}
+          <div style={{ fontSize:9, color:"#4a4a6a", letterSpacing:3, margin:"16px 0 8px" }}>HABITUDES QUOTIDIENNES</div>
+          <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+            {DAILY_TASKS.map(task => {
+              const done = state[task.key];
+              return (
+                <button key={task.key} onClick={()=>toggle(task.key)} className="task-btn"
+                  style={{ display:"flex", alignItems:"center", gap:10, background:done?`${task.color}12`:"#0c0c20", border:`1px solid ${done?task.color+"60":"#181832"}`, borderRadius:9, padding:"11px 13px", cursor:"pointer", textAlign:"left", width:"100%", boxShadow:done?`0 0 12px ${task.color}18`:"none" }}>
+                  <span style={{ fontSize:17, lineHeight:1, minWidth:22 }}>{task.icon}</span>
+                  <span style={{ flex:1, fontSize:13, fontWeight:600, color:done?task.color:"#9090a8" }}>{task.label}</span>
+                  <PriorityBadge p={task.priority} />
+                  <span style={{ fontSize:11, fontWeight:700, color:done?task.color:"#ff4466", minWidth:22, textAlign:"right" }}>{done?`+${task.priority}`:`-${task.priority}`}</span>
+                  <div style={{ width:26, height:26, borderRadius:7, border:`2px solid ${done?task.color:"#242440"}`, background:done?task.color:"transparent", display:"flex", alignItems:"center", justifyContent:"center", transition:"all 0.18s", flexShrink:0, boxShadow:done?`0 0 10px ${task.color}50`:"none" }}>
+                    {done && <svg width="13" height="13" viewBox="0 0 14 14"><path d="M2 7l4 4 6-6" stroke="#000" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* EXTRAS */}
+          {(EXTRAS[active]||[]).length > 0 && <>
+            <div style={{ fontSize:9, color:"#4a4a6a", letterSpacing:3, margin:"16px 0 8px" }}>EXTRAS DU JOUR</div>
+            <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+              {(EXTRAS[active]||[]).map(task => {
+                const done = state[task.key];
+                return (
+                  <button key={task.key} onClick={()=>toggle(task.key)} className="task-btn"
+                    style={{ display:"flex", alignItems:"center", gap:10, background:done?`${task.color}12`:"#0c0c20", border:`1px solid ${done?task.color+"70":"#181832"}`, borderRadius:9, padding:"11px 13px", cursor:"pointer", textAlign:"left", width:"100%", boxShadow:done?`0 0 12px ${task.color}18`:"none" }}>
+                    <span style={{ fontSize:17, lineHeight:1, minWidth:22 }}>{task.icon}</span>
+                    <span style={{ flex:1, fontSize:13, fontWeight:600, color:done?task.color:"#9090a8" }}>{task.label}</span>
+                    <PriorityBadge p={task.priority} />
+                    <span style={{ fontSize:11, fontWeight:700, color:done?task.color:"#ff4466", minWidth:22, textAlign:"right" }}>{done?`+${task.priority}`:`-${task.priority}`}</span>
+                    <div style={{ width:26, height:26, borderRadius:7, border:`2px solid ${done?task.color:"#242440"}`, background:done?task.color:"transparent", display:"flex", alignItems:"center", justifyContent:"center", transition:"all 0.18s", flexShrink:0, boxShadow:done?`0 0 10px ${task.color}50`:"none" }}>
+                      {done && <svg width="13" height="13" viewBox="0 0 14 14"><path d="M2 7l4 4 6-6" stroke="#000" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </>}
+
+          {/* Comment */}
+          <textarea placeholder={`Note du ${WEEK_FULL[active].toLowerCase()}…`} value={state._comment}
+            onChange={e => setData(prev => ({...prev, [active]: {...prev[active], _comment: e.target.value}}))}
+            style={{ width:"100%", marginTop:14, background:"#0c0c20", border:"1px solid #181832", borderRadius:8, color:"#8888a8", fontFamily:"inherit", fontSize:11, padding:"10px 12px", resize:"none", height:50, boxSizing:"border-box", outline:"none" }} />
+        </div>
+
+        {/* LÉGENDE */}
+        <div style={{ marginTop:12, background:"#09091e", border:"1px solid #141428", borderRadius:10, padding:"12px 14px" }}>
+          <div style={{ fontSize:9, color:"#4a4a6a", letterSpacing:3, marginBottom:8 }}>SYSTÈME DE POINTS</div>
+          <div style={{ display:"flex", gap:14, flexWrap:"wrap" }}>
+            {[{p:3,label:"P3 — critique",col:"#ff4444"},{p:2,label:"P2 — important",col:"#ffaa00"},{p:1,label:"Normal",col:"#6a6a8a"}].map(s => (
+              <div key={s.p} style={{ display:"flex", alignItems:"center", gap:6 }}>
+                <div style={{ width:3, height:16, background:s.col, borderRadius:2 }} />
+                <div>
+                  <div style={{ fontSize:9, color:"#5a5a7a" }}>{s.label}</div>
+                  <div style={{ fontSize:10, fontWeight:700 }}><span style={{ color:"#00ff88" }}>+{s.p}</span><span style={{ color:"#2a2a4a" }}>/</span><span style={{ color:"#ff4466" }}>-{s.p}</span></div>
+                </div>
+              </div>
+            ))}
+            <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+              <div style={{ width:3, height:16, background:"#ff6b9d", borderRadius:2 }} />
+              <div>
+                <div style={{ fontSize:9, color:"#5a5a7a" }}>Santé mentale</div>
+                <div style={{ fontSize:10, fontWeight:700, color:"#ff6b9d" }}>0 → 20</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* RÉCAP SEMAINE */}
+        <div style={{ marginTop:12, background:"#09091e", border:"1px solid #141428", borderRadius:10, padding:"12px 14px", marginBottom:24 }}>
+          <div style={{ fontSize:9, color:"#4a4a6a", letterSpacing:3, marginBottom:10 }}>RÉCAP SEMAINE</div>
+          <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
+            {Array.from({length:7},(_,i) => {
+              const touched = isDayTouched(i, data[i]);
+              const pts = calcCheckPts(i, data[i]);
+              const p   = touched?Math.max(0,Math.min(100,((pts-minCheckPts(i))/(maxCheckPts(i)-minCheckPts(i)))*100)):0;
+              const col = !touched?"#2a2a4a":p>=75?"#00ff88":p>=50?"#ffaa00":p>=25?"#ff6b9d":"#ff2255";
+              const isAct=i===active, isTod=i===TODAY_IDX, sv=data[i].sante;
+              return (
+                <div key={i} onClick={()=>setActive(i)}
+                  style={{ display:"flex", alignItems:"center", gap:10, cursor:"pointer", padding:"5px 7px", borderRadius:7, background:isAct?"#0e0e28":"transparent", border:`1px solid ${isAct?"#00ff8830":"transparent"}`, transition:"background 0.15s" }}>
+                  <div style={{ fontSize:10, color:isAct?"#f0f0ff":isTod?"#00ff88":"#6a6a8a", minWidth:58, fontWeight:isAct||isTod?700:400 }}>
+                    {WEEK_DATES[i]}{isTod?" ◀":""}
+                  </div>
+                  <div style={{ fontSize:9, color:sv>0?santeColor(sv):"#2a2a3a", minWidth:36, fontWeight:sv>0?700:400 }}>♥{sv>0?`${sv}/20`:"—"}</div>
+                  <div style={{ flex:1, height:4, background:"#141428", borderRadius:2, overflow:"hidden" }}>
+                    <div style={{ width:`${p}%`, height:"100%", background:touched?col:"transparent", borderRadius:2, transition:"width 0.4s" }} />
+                  </div>
+                  <div style={{ fontSize:10, fontWeight:700, color:col, minWidth:28, textAlign:"right" }}>{!touched?"—":pts>0?`+${pts}`:pts}</div>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ marginTop:10, paddingTop:10, borderTop:"1px solid #141428", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+            <span style={{ fontSize:9, color:"#4a4a6a", letterSpacing:2 }}>TOTAL SEMAINE</span>
+            <span style={{ fontSize:15, fontWeight:900, color:touchedDays.length===0?"#3a3a5a":weekPct>=70?"#00ff88":weekPct>=40?"#ffaa00":"#ff6b9d" }}>
+              {touchedDays.length===0?"—":weekCheckTotal>0?`+${weekCheckTotal}`:weekCheckTotal}
+              {touchedDays.length>0 && <span style={{ fontSize:11, color:"#4a4a6a" }}> pts ({weekPct}%)</span>}
+            </span>
+          </div>
+        </div>
+
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+
+<script>
+// ─── PWA / INSTALL ───────────────────────────────────────────────
+let deferredPrompt = null;
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  const banner = document.getElementById('install-banner');
+  if (banner) {
+    setTimeout(() => banner.classList.add('show'), 2000);
+  }
+});
+
+document.getElementById('install-btn').addEventListener('click', async () => {
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    document.getElementById('install-banner').classList.remove('show');
+  }
+});
+
+document.getElementById('dismiss-btn').addEventListener('click', () => {
+  document.getElementById('install-banner').classList.remove('show');
+});
+
+// iOS: show instructions if not standalone
+if (window.navigator.standalone === false && /iPad|iPhone|iPod/.test(navigator.userAgent)) {
+  const banner = document.getElementById('install-banner');
+  if (banner) {
+    banner.querySelector('#install-btn').textContent = 'COMMENT ?';
+    banner.querySelector('#install-btn').addEventListener('click', () => {
+      alert('Sur iOS :\n1. Appuie sur le bouton Partager (📤)\n2. Sélectionne "Sur l\'écran d\'accueil"\n3. Appuie sur "Ajouter"');
+    }, { once: true });
+    setTimeout(() => banner.classList.add('show'), 2000);
+  }
+}
+
+// ─── SERVICE WORKER (offline) ─────────────────────────────────────
+if ('serviceWorker' in navigator) {
+  const swCode = `
+    const CACHE = 'discipline-v1';
+    self.addEventListener('install', e => {
+      e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/'])));
+      self.skipWaiting();
+    });
+    self.addEventListener('fetch', e => {
+      e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+    });
+  `;
+  const blob = new Blob([swCode], { type: 'application/javascript' });
+  const url = URL.createObjectURL(blob);
+  navigator.serviceWorker.register(url).catch(() => {});
+}
+</script>
+</body>
+</html>
